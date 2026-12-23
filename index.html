@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>旋轉求最短路徑</title>
+<style>
+  body{margin:0;font-family:sans-serif;background:#f4f7fb;text-align:center;color:#222}
+  #wrap{max-width:700px;margin:auto;padding:10px}
+  canvas{width:100%;background:#fff;border-radius:12px;touch-action:none;cursor:grab}
+  #text{background:#fff;border-radius:12px;padding:12px;margin:8px 0;line-height:1.8;font-size:17px;min-height:120px}
+  button{padding:8px 16px;margin:3px;border:0;border-radius:8px;background:#3b6fd8;color:#fff;font-size:15px}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <h3>A(1,2,2)、B(9,7,1)，P 在 x 軸上</h3>
+  <canvas id="c" width="700" height="500"></canvas>
+  <div id="text"></div>
+  <button id="prev">◀ 上一步</button>
+  <button id="replay">↻ 重播</button>
+  <button id="next">下一步 ▶</button>
+</div>
+<script>
+const $=id=>document.getElementById(id), g=$('c').getContext('2d'), D=Math.PI/180;
+let az=-70*D, el=25*D, step=0, t=0, last=performance.now(), drag=null;
+const N=6;
+const info=[
+  '<b>① 作投影點</b><br>A\'(1,0,0)、B\'(9,0,0)<br>AA\' = 2√2，BB\' = 5√2',
+  '<b>② 移動 P 觀察</b><br>AB = 3√10 固定不變，<br>所以只需找 PA + PB 的最小值。',
+  '<b style="color:#d62828">③ ⚠️ 常見錯誤：直接取 A 對 x 軸的對稱點</b><br>A\'\'(1,−2,−2)，PA\'\' = PA 沒錯。<br>但直線 A\'\'B 與 x 軸是<b>歪斜線</b>，<b>不相交</b>（最近距離約 1.26，不是 0），所以找不到 P！<br>而且 A\'\'B = √154 &lt; 9√2，這個「更短」的值根本做不到。',
+  '<b>④ 正確做法：把 A 繞 x 軸旋轉</b><br>轉到「x 軸與 B 所在的平面」上，且在 B 的另一側。<br>旋轉時 PA 的長度<b>不會改變</b>，而且這次 A* 與 B 和 x 軸<b>共平面</b>。',
+  '<b>⑤ 兩點之間直線最短</b><br>A*B 與 x 軸的交點就是 P。<br>PA\' : PB\' = 2 : 5 → <b>P(23/7, 0, 0)</b><br>PA + PB = √(8² + (7√2)²) = <b>9√2</b>',
+  '<b>⑥ 轉回原位，完成！</b><br>P(23/7, 0, 0)<br>最小周長 = <b>3√10 + 9√2</b>'
+];
+function pr([x,y,z]){
+  x-=5;y-=1.5;
+  const sx=-Math.sin(az)*x+Math.cos(az)*y;
+  const sy=-Math.sin(el)*(Math.cos(az)*x+Math.sin(az)*y)+Math.cos(el)*z;
+  return [350+48*sx,260-48*sy];
+}
+function line(a,b,color,w=2,dash=[]){
+  g.beginPath();g.setLineDash(dash);g.strokeStyle=color;g.lineWidth=w;
+  g.moveTo(...pr(a));g.lineTo(...pr(b));g.stroke();g.setLineDash([]);
+}
+function point(s,p,color,dx=8,dy=-8){
+  const q=pr(p);g.fillStyle=color;g.beginPath();g.arc(...q,6,0,7);g.fill();
+  g.font='bold 18px sans-serif';g.fillText(s,q[0]+dx,q[1]+dy);
+}
+const dist=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));
+const lerp=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k);
+const R=Math.sqrt(8), onCircle=a=>[1,R*Math.cos(a),R*Math.sin(a)];
+const start=45*D, end=Math.atan2(1,7)+Math.PI;
+
+function arc(a0,a1,color){
+  g.beginPath();g.strokeStyle=color;g.setLineDash([4,4]);
+  for(let i=0;i<=60;i++){const q=pr(onCircle(a0+(a1-a0)*i/60));i?g.lineTo(...q):g.moveTo(...q);}
+  g.stroke();g.setLineDash([]);
+}
+
+function draw(){
+  g.clearRect(0,0,700,500);
+  const A=[1,2,2], B=[9,7,1], A1=[1,0,0], B1=[9,0,0], best=[23/7,0,0];
+  const k=Math.min(t/3,1);
+  line([-0.5,0,0],[11,0,0],'#333');line([0,-3.5,0],[0,7.5,0],'#aaa');line([0,0,-2],[0,0,3.5],'#aaa');
+  point('x',[11,0,0],'#333');g.fillText('y',...pr([0,7.8,0]));g.fillText('z',...pr([0,0,3.8]));
+  line(A,A1,'#2a9d4b',3);line(B,B1,'#8e44ad',3);
+  if(step!==2)line(A,B,'#999',2,[6,5]);
+  point('A',A,'#2a9d4b');point('B',B,'#8e44ad');
+  point("A'",A1,'#333',-10,25);point("B'",B1,'#333',0,25);
+
+  if(step===1){
+    const x=5+3.8*Math.sin(t*0.9), P=[x,0,0];
+    line(P,A,'#d62828',4);line(P,B,'#d62828',4);point('P',P,'#d62828');
+    g.fillStyle='#d62828';g.font='bold 18px sans-serif';
+    g.fillText('PA + PB = '+(dist(P,A)+dist(P,B)).toFixed(2),20,30);
+    g.fillText('最小值 9√2 ≈ 12.73',20,55);
+  }
+
+  if(step===2){
+    // 錯誤做法：對稱點 A''(1,-2,-2)
+    const a=start+Math.PI*k, M=onCircle(a);
+    arc(start,start+Math.PI,'#e67e22');
+    line(M,A1,'#e67e22',3);
+    point(k===1?"A''":'',M,'#e67e22',-34,20);
+    if(k===1){
+      const C=[1,-2,-2];
+      line(C,B,'#d62828',4);
+      // 兩歪斜線最近點：直線 A''B 上 t=4/15
+      const tt=4/15, Q=lerp(C,B,tt), Qx=[Q[0],0,0];
+      const m=Math.min((t-3)/1.2,1);
+      if(m>0){
+        line(Qx,lerp(Qx,Q,m),'#c2187a',5);
+        point('',Qx,'#c2187a');
+        g.fillStyle='#c2187a';g.font='bold 17px sans-serif';
+        const q=pr(lerp(Qx,Q,0.5));g.fillText('間隔 ≈ 1.26 ≠ 0',q[0]+10,q[1]+22);
+        g.fillStyle='#d62828';g.font='bold 20px sans-serif';
+        g.fillText('✗ A\'\'B 碰不到 x 軸',20,30);
+      }
+    }
+  }
+
+  let M=null;
+  if(step===3)M=onCircle(start+(end-start)*k);
+  if(step===4)M=onCircle(end);
+  if(step===5)M=onCircle(end+(start-end)*k);
+  if(step===3||step===4){
+    arc(start,end,'#e67e22');
+    line(M,A1,'#e67e22',3);point('A*',M,'#e67e22',-30,20);
+  }
+  if(step===3){line(best,M,'#1d6fd1',2);line(best,B,'#1d6fd1',2);point('P',best,'#d62828');}
+  if(step===4){
+    line(M,lerp(M,B,k),'#d62828',5);
+    if(k===1){point('P',best,'#d62828');g.fillStyle='#2a9d4b';g.font='bold 20px sans-serif';g.fillText('✓ A*B 與 x 軸相交',20,30);}
+  }
+  if(step===5){
+    line(best,M,'#d62828',5);line(best,B,'#d62828',5);point('P',best,'#d62828');
+    if(k===1)line(A,B,'#d62828',4);
+  }
+}
+function go(s){step=(s+N)%N;t=0;$('text').innerHTML=info[step];}
+$('prev').onclick=()=>go(step-1);$('next').onclick=()=>go(step+1);$('replay').onclick=()=>go(step);
+const cv=$('c');
+cv.onpointerdown=e=>{drag=[e.clientX,e.clientY];cv.setPointerCapture(e.pointerId)};
+cv.onpointerup=cv.onpointercancel=()=>drag=null;
+cv.onpointermove=e=>{
+  if(!drag)return;
+  az-=(e.clientX-drag[0])*0.008;
+  el=Math.max(-1.4,Math.min(1.4,el+(e.clientY-drag[1])*0.008));
+  drag=[e.clientX,e.clientY];
+};
+function loop(now){t+=Math.min((now-last)/1000,0.1);last=now;draw();requestAnimationFrame(loop);}
+go(0);requestAnimationFrame(loop);
+</script>
+</body>
+</html>
